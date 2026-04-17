@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>HYPERFRAMES — Write HTML. Render Video.</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&family=Instrument+Serif:ital@0;1&display=block"
+      rel="stylesheet"
+    />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1920px; height: 1080px; overflow: hidden;
+        background: #0b0b10;
+        font-family: "Space Grotesk", -apple-system, sans-serif;
+        color: #f4f2ea;
+      }
+
+      /* ——————————————————————————— ROOT BACKDROP ——————————————————————————— */
+      #root { position: relative; width: 1920px; height: 1080px; background: #0b0b10; }
+
+      /* Soft radial vignette */
+      .vignette {
+        position: absolute; inset: 0;
+        background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.6) 100%);
+        pointer-events: none; z-index: 90;
+      }
+
+      /* Static grain via layered SVG noise — deterministic, no Math.random at runtime */
+      .grain {
+        position: absolute; inset: -20%;
+        opacity: 0.08; mix-blend-mode: overlay; pointer-events: none; z-index: 80;
+        background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch' seed='7'/><feColorMatrix values='0 0 0 0 0.95  0 0 0 0 0.93  0 0 0 0 0.85  0 0 0 0.8 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+      }
+
+      /* Blueprint grid — present throughout, modulated by opacity */
+      .bp-grid {
+        position: absolute; inset: 0; pointer-events: none; z-index: 1;
+        background-image:
+          linear-gradient(rgba(244,242,234,0.05) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(244,242,234,0.05) 1px, transparent 1px);
+        background-size: 80px 80px;
+      }
+
+      /* Corner HUD marks (cinematic frame) */
+      .hud { position: absolute; color: #f7b801; font-family: "Space Mono", monospace;
+             font-size: 14px; letter-spacing: 0.3em; z-index: 70; }
+      .hud-tl { top: 40px; left: 40px; }
+      .hud-tr { top: 40px; right: 40px; text-align: right; }
+      .hud-bl { bottom: 40px; left: 40px; }
+      .hud-br { bottom: 40px; right: 40px; text-align: right; }
+      .hud em { font-style: normal; color: #f4f2ea; opacity: 0.45; }
+
+      /* Corner bracket marks */
+      .bracket { position: absolute; width: 48px; height: 48px;
+                 border: 2px solid #f7b801; z-index: 70; opacity: 0.9; }
+      .br-tl { top: 80px; left: 80px; border-right: 0; border-bottom: 0; }
+      .br-tr { top: 80px; right: 80px; border-left: 0; border-bottom: 0; }
+      .br-bl { bottom: 80px; left: 80px; border-right: 0; border-top: 0; }
+      .br-br { bottom: 80px; right: 80px; border-left: 0; border-top: 0; }
+
+      /* ——————————————————————————— SCENE 1: TYPE REVEAL ——————————————————————————— */
+      .scene { position: absolute; inset: 0; z-index: 10; }
+
+      .s1-wrap {
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+      }
+      .s1-kicker {
+        font-family: "Space Mono", monospace;
+        font-size: 22px; letter-spacing: 0.55em; text-transform: uppercase;
+        color: #f7b801; margin-bottom: 48px;
+      }
+      .kinetic-row { display: flex; overflow: hidden; }
+      .kinetic-row .letter {
+        display: inline-block;
+        font-family: "Space Grotesk", sans-serif;
+        font-weight: 700; font-size: 280px; line-height: 0.9;
+        letter-spacing: -0.04em; color: #f4f2ea;
+        will-change: transform, opacity;
+      }
+      /* Chromatic split layers for scene 1 word */
+      .chroma-stack { position: relative; }
+      .chroma-layer { position: absolute; inset: 0; pointer-events: none;
+                      mix-blend-mode: screen; will-change: transform, opacity; }
+      .chroma-r { color: #ff3b6b; }
+      .chroma-b { color: #3b9dff; }
+      .chroma-w { color: #f4f2ea; position: relative; }
+
+      /* ——————————————————————————— SCENE 2: RENDER VIDEO ——————————————————————————— */
+      .s2-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+      .s2-big {
+        font-family: "Instrument Serif", serif; font-style: italic; font-weight: 400;
+        font-size: 360px; letter-spacing: -0.02em; color: #f7b801;
+        text-shadow: 0 0 80px rgba(247,184,1,0.15);
+      }
+      .s2-sub {
+        position: absolute; bottom: 140px; left: 50%; transform: translateX(-50%);
+        font-family: "Space Mono", monospace; font-size: 24px;
+        letter-spacing: 0.35em; text-transform: uppercase; color: #f4f2ea; opacity: 0.7;
+      }
+
+      /* ——————————————————————————— SCENE 3: FEATURE CARDS ——————————————————————————— */
+      .s3-wrap { position: absolute; inset: 0; padding: 140px 120px; }
+      .s3-header {
+        font-family: "Space Mono", monospace; font-size: 20px;
+        letter-spacing: 0.4em; color: #f7b801; text-transform: uppercase;
+        margin-bottom: 24px;
+      }
+      .s3-title {
+        font-family: "Space Grotesk", sans-serif; font-weight: 500;
+        font-size: 88px; line-height: 1; letter-spacing: -0.02em;
+        color: #f4f2ea; margin-bottom: 80px; max-width: 1200px;
+      }
+      .s3-title em { font-family: "Instrument Serif", serif; font-style: italic;
+                     color: #f7b801; font-weight: 400; }
+      .s3-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; }
+      .s3-card {
+        border: 1px solid rgba(247,184,1,0.25);
+        background: rgba(247,184,1,0.03);
+        padding: 40px; min-height: 340px;
+        display: flex; flex-direction: column; justify-content: space-between;
+        position: relative; overflow: hidden;
+      }
+      .s3-card::before {
+        content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+        background: #f7b801;
+      }
+      .s3-num {
+        font-family: "Space Mono", monospace; font-size: 16px;
+        color: #f7b801; letter-spacing: 0.3em;
+      }
+      .s3-name {
+        font-family: "Space Grotesk", sans-serif; font-weight: 700;
+        font-size: 46px; line-height: 1.05; letter-spacing: -0.02em;
+        color: #f4f2ea; margin-top: auto;
+      }
+      .s3-desc {
+        font-family: "Space Mono", monospace; font-size: 15px; line-height: 1.6;
+        color: #f4f2ea; opacity: 0.55; margin-top: 18px;
+      }
+
+      /* ——————————————————————————— SCENE 4: LOGO FINALE ——————————————————————————— */
+      .s4-wrap { position: absolute; inset: 0; display: flex; flex-direction: column;
+                 align-items: center; justify-content: center; }
+      .s4-logo {
+        font-family: "Space Grotesk", sans-serif; font-weight: 700;
+        font-size: 220px; line-height: 0.9; letter-spacing: -0.04em;
+        color: #f4f2ea; position: relative;
+      }
+      .s4-logo em { font-family: "Instrument Serif", serif; font-style: italic;
+                    font-weight: 400; color: #f7b801; }
+      .s4-tag {
+        margin-top: 40px;
+        font-family: "Space Mono", monospace; font-size: 22px;
+        letter-spacing: 0.4em; text-transform: uppercase;
+        color: #f4f2ea; opacity: 0.7;
+      }
+      /* Shimmer sweep overlay */
+      .shimmer {
+        position: absolute; top: -20%; left: -40%; width: 25%; height: 140%;
+        background: linear-gradient(100deg, transparent 0%, rgba(247,184,1,0) 20%,
+                                     rgba(247,184,1,0.45) 50%, rgba(247,184,1,0) 80%, transparent 100%);
+        transform: skewX(-18deg); pointer-events: none; opacity: 0;
+        mix-blend-mode: screen; z-index: 50;
+      }
+
+      /* Accent bars that sweep across the frame between scenes */
+      .sweep-bar { position: absolute; top: 0; bottom: 0; width: 4px;
+                   background: #f7b801; z-index: 60; opacity: 0; }
+
+      /* Timecode ticker */
+      .ticker {
+        position: absolute; bottom: 40px; left: 50%; transform: translateX(-50%);
+        font-family: "Space Mono", monospace; font-size: 13px;
+        letter-spacing: 0.4em; color: #f4f2ea; opacity: 0.3; z-index: 70;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="12"
+      data-width="1920"
+      data-height="1080"
+    >
+      <div class="bp-grid"></div>
+
+      <!-- Corner HUD -->
+      <div class="hud hud-tl"><em>COMP</em> HYPERFRAMES_001</div>
+      <div class="hud hud-tr"><em>FPS</em> 30 · <em>1920×1080</em></div>
+      <div class="hud hud-bl"><em>TRK</em> 04</div>
+      <div class="hud hud-br"><em>REND</em> DETERMINISTIC</div>
+
+      <div class="bracket br-tl"></div>
+      <div class="bracket br-tr"></div>
+      <div class="bracket br-bl"></div>
+      <div class="bracket br-br"></div>
+
+      <!-- Sweep bars -->
+      <div id="sweep1" class="sweep-bar clip"
+           data-start="2.5" data-duration="0.6" data-track-index="6" style="left: -10px"></div>
+      <div id="sweep2" class="sweep-bar clip"
+           data-start="5.2" data-duration="0.6" data-track-index="6" style="left: -10px"></div>
+      <div id="sweep3" class="sweep-bar clip"
+           data-start="8.6" data-duration="0.6" data-track-index="6" style="left: -10px"></div>
+
+      <!-- ——————— SCENE 1: WRITE HTML (0 → 2.8s) ——————— -->
+      <div id="s1" class="scene clip" data-start="0" data-duration="2.8" data-track-index="1">
+        <div class="s1-wrap">
+          <div id="s1-kicker" class="s1-kicker">CH — 01 / OVERTURE</div>
+          <div class="chroma-stack">
+            <div id="s1-r" class="chroma-layer chroma-r kinetic-row">
+              <span class="letter">W</span><span class="letter">R</span><span class="letter">I</span><span class="letter">T</span><span class="letter">E</span>
+            </div>
+            <div id="s1-b" class="chroma-layer chroma-b kinetic-row">
+              <span class="letter">W</span><span class="letter">R</span><span class="letter">I</span><span class="letter">T</span><span class="letter">E</span>
+            </div>
+            <div id="s1-w" class="chroma-w kinetic-row">
+              <span class="letter s1l">W</span><span class="letter s1l">R</span><span class="letter s1l">I</span><span class="letter s1l">T</span><span class="letter s1l">E</span>
+            </div>
+          </div>
+          <div id="s1-html" class="chroma-stack" style="margin-top: 12px">
+            <div class="chroma-w kinetic-row">
+              <span class="letter s1h" style="color:#f7b801">H</span><span class="letter s1h" style="color:#f7b801">T</span><span class="letter s1h" style="color:#f7b801">M</span><span class="letter s1h" style="color:#f7b801">L</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ——————— SCENE 2: RENDER VIDEO (2.8 → 5.6s) ——————— -->
+      <div id="s2" class="scene clip" data-start="2.8" data-duration="2.8" data-track-index="2">
+        <div class="s2-wrap">
+          <div id="s2-big" class="s2-big">render video.</div>
+        </div>
+        <div id="s2-sub" class="s2-sub">FRAME → PIXEL → MP4</div>
+      </div>
+
+      <!-- ——————— SCENE 3: FEATURES (5.6 → 9.2s) ——————— -->
+      <div id="s3" class="scene clip" data-start="5.6" data-duration="3.6" data-track-index="3">
+        <div class="s3-wrap">
+          <div id="s3-header" class="s3-header">CH — 03 / SYSTEM</div>
+          <div id="s3-title" class="s3-title">Built for <em>agents</em>,<br/>rendered like <em>film</em>.</div>
+          <div class="s3-cards">
+            <div id="s3-c1" class="s3-card">
+              <div class="s3-num">01 / DETERMINISTIC</div>
+              <div>
+                <div class="s3-name">Same input.<br/>Same frame.</div>
+                <div class="s3-desc">Puppeteer + FFmpeg. Identical output every run — no drift, no flicker.</div>
+              </div>
+            </div>
+            <div id="s3-c2" class="s3-card">
+              <div class="s3-num">02 / AGENT-NATIVE</div>
+              <div>
+                <div class="s3-name">HTML is the DSL.</div>
+                <div class="s3-desc">Agents already speak HTML. Semantic <span style="color:#f7b801">data-*</span> attributes drive the timeline.</div>
+              </div>
+            </div>
+            <div id="s3-c3" class="s3-card">
+              <div class="s3-num">03 / 50+ BLOCKS</div>
+              <div>
+                <div class="s3-name">Catalog &gt; scratch.</div>
+                <div class="s3-desc">Shader transitions, lower thirds, kinetic type — <span style="color:#f7b801">npx hyperframes add</span>.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ——————— SCENE 4: LOGO FINALE (9.2 → 12s) ——————— -->
+      <div id="s4" class="scene clip" data-start="9.2" data-duration="2.8" data-track-index="4">
+        <div class="s4-wrap">
+          <div id="s4-logo" class="s4-logo">HYPER<em>frames</em></div>
+          <div id="s4-tag" class="s4-tag">WRITE HTML · RENDER VIDEO</div>
+        </div>
+        <div id="s4-shim" class="shimmer"></div>
+      </div>
+
+      <!-- Always-on texture layers -->
+      <div class="grain"></div>
+      <div class="vignette"></div>
+
+      <!-- Ticker -->
+      <div class="ticker">00:00:00:00 — HYPERFRAMES — TEASER — v001</div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      /* —— SCENE 1: kinetic chromatic reveal —— */
+      tl.from("#s1-kicker", { opacity: 0, y: 30, duration: 0.6, ease: "power2.out" }, 0.1);
+
+      // Stagger letters in (white layer)
+      tl.from(".s1l", {
+        yPercent: 120, opacity: 0, rotateZ: 4,
+        stagger: 0.06, duration: 0.7, ease: "expo.out"
+      }, 0.2);
+
+      // Chromatic layers drift in offset (red/blue split that settles)
+      tl.fromTo("#s1-r",
+        { x: -80, opacity: 0 },
+        { x: -8, opacity: 0.9, duration: 0.9, ease: "power3.out" }, 0.2);
+      tl.fromTo("#s1-b",
+        { x: 80, opacity: 0 },
+        { x: 8, opacity: 0.9, duration: 0.9, ease: "power3.out" }, 0.2);
+      // Chromatic aberration cinches in
+      tl.to("#s1-r", { x: -2, duration: 0.4, ease: "power1.inOut" }, 1.3);
+      tl.to("#s1-b", { x: 2, duration: 0.4, ease: "power1.inOut" }, 1.3);
+
+      // HTML letters pop in slightly after
+      tl.from(".s1h", {
+        yPercent: 120, opacity: 0, stagger: 0.05, duration: 0.5, ease: "expo.out"
+      }, 1.1);
+
+      // Scene 1 exit: vertical slam + chromatic explode
+      tl.to("#s1-r", { x: -120, opacity: 0, duration: 0.35, ease: "power3.in" }, 2.45);
+      tl.to("#s1-b", { x: 120, opacity: 0, duration: 0.35, ease: "power3.in" }, 2.45);
+      tl.to(["#s1-w", "#s1-html", "#s1-kicker"],
+        { yPercent: -60, opacity: 0, duration: 0.4, ease: "power3.in" }, 2.45);
+
+      /* —— Sweep bar 1 —— */
+      tl.fromTo("#sweep1",
+        { x: 0, opacity: 1 },
+        { x: 1940, opacity: 1, duration: 0.55, ease: "power4.inOut" }, 2.5);
+      tl.set("#sweep1", { opacity: 0 }, 3.05);
+
+      /* —— SCENE 2: serif reveal —— */
+      tl.from("#s2-big", {
+        opacity: 0, y: 40, scale: 0.92,
+        duration: 0.8, ease: "expo.out"
+      }, 2.95);
+      tl.from("#s2-sub", {
+        opacity: 0, y: 20, duration: 0.6, ease: "power2.out"
+      }, 3.3);
+      // Slight parallax breath
+      tl.to("#s2-big", { y: -10, duration: 1.8, ease: "sine.inOut" }, 3.8);
+      // Exit
+      tl.to(["#s2-big", "#s2-sub"], {
+        opacity: 0, y: -30, duration: 0.5, ease: "power3.in"
+      }, 5.2);
+
+      /* —— Sweep bar 2 —— */
+      tl.fromTo("#sweep2",
+        { x: 1940, opacity: 1 },
+        { x: 0, opacity: 1, duration: 0.55, ease: "power4.inOut" }, 5.25);
+      tl.set("#sweep2", { opacity: 0 }, 5.8);
+
+      /* —— SCENE 3: feature cards —— */
+      tl.from("#s3-header", { opacity: 0, x: -30, duration: 0.5, ease: "power2.out" }, 5.75);
+      tl.from("#s3-title", { opacity: 0, y: 30, duration: 0.7, ease: "expo.out" }, 5.9);
+      tl.from(["#s3-c1", "#s3-c2", "#s3-c3"], {
+        opacity: 0, y: 80, stagger: 0.12, duration: 0.7, ease: "expo.out"
+      }, 6.3);
+      // Subtle lift on cards
+      tl.to(["#s3-c1", "#s3-c2", "#s3-c3"], {
+        y: -8, stagger: 0.08, duration: 1.5, ease: "sine.inOut"
+      }, 7.4);
+      // Exit
+      tl.to(["#s3-header", "#s3-title"],
+        { opacity: 0, y: -20, duration: 0.4, ease: "power3.in" }, 8.7);
+      tl.to(["#s3-c1", "#s3-c2", "#s3-c3"], {
+        opacity: 0, y: 40, stagger: 0.05, duration: 0.45, ease: "power3.in"
+      }, 8.75);
+
+      /* —— Sweep bar 3 —— */
+      tl.fromTo("#sweep3",
+        { x: 0, opacity: 1 },
+        { x: 1940, opacity: 1, duration: 0.55, ease: "power4.inOut" }, 8.65);
+      tl.set("#sweep3", { opacity: 0 }, 9.2);
+
+      /* —— SCENE 4: logo finale —— */
+      tl.from("#s4-logo", {
+        opacity: 0, scale: 1.15, y: 20,
+        duration: 0.9, ease: "expo.out"
+      }, 9.25);
+      tl.from("#s4-tag", {
+        opacity: 0, y: 30, duration: 0.6, ease: "power2.out"
+      }, 9.7);
+
+      // Shimmer sweep across logo
+      tl.fromTo("#s4-shim",
+        { x: 0, opacity: 0 },
+        { x: 2400, opacity: 1, duration: 1.1, ease: "power2.inOut" }, 10.1);
+      tl.to("#s4-shim", { opacity: 0, duration: 0.2 }, 11.1);
+
+      // Gentle breathing scale on logo
+      tl.to("#s4-logo", { scale: 1.03, duration: 1.2, ease: "sine.inOut" }, 10.2);
+
+      // Final fade out
+      tl.to(["#s4-logo", "#s4-tag"], {
+        opacity: 0.75, duration: 0.4, ease: "power1.out"
+      }, 11.5);
+
+      window.__timelines["main"] = tl;
+    </script>
+  </body>
+</html>
